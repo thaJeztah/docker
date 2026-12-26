@@ -59,3 +59,71 @@ func TestValidateNetworkHostAndPublishPorts(t *testing.T) {
 		})
 	}
 }
+
+// TestValidateInvalidPort verifies that port "0" is rejected.
+//
+// Regression test for https://github.com/moby/moby/pull/51684
+func TestValidateInvalidPort(t *testing.T) {
+	d := Daemon{}
+
+	hc := containertypes.HostConfig{
+		Runtime: "io.containerd.example.v2",
+		PortBindings: map[network.Port][]network.PortBinding{
+			network.MustParsePort("0/tcp"): {},
+		},
+	}
+	_, err := d.validateContainerSettings(&configStore{}, &hc, nil, false)
+	assert.Error(t, err, `invalid port specification: "0/tcp"`)
+}
+
+func TestValidateIsolation(t *testing.T) {
+	isWindows := runtime.GOOS == "windows"
+	tests := []struct {
+		doc         string
+		isolation   containertypes.Isolation
+		expectedErr string
+	}{
+		{
+			doc:       "empty",
+			isolation: containertypes.IsolationEmpty,
+		},
+		{
+			doc:       "default",
+			isolation: containertypes.IsolationDefault,
+		},
+		{
+			doc:       "process",
+			isolation: containertypes.IsolationProcess,
+		},
+		{
+			doc:       "hyperv",
+			isolation: containertypes.IsolationHyperV,
+		},
+		{
+			doc:         "invalid",
+			isolation:   "invalid",
+			expectedErr: "invalid isolation 'invalid' on " + runtime.GOOS,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.doc, func(t *testing.T) {
+			expectedErr := tc.expectedErr
+			if !isWindows && tc.isolation == containertypes.IsolationHyperV {
+				expectedErr = "invalid isolation 'hyperv' on " + runtime.GOOS
+			}
+
+			d := Daemon{}
+			_, err := d.validateContainerSettings(&configStore{}, &containertypes.HostConfig{
+				Runtime:   "io.containerd.example.v2",
+				Isolation: tc.isolation,
+			}, nil, false)
+
+			if expectedErr != "" {
+				assert.Error(t, err, expectedErr)
+			} else {
+				assert.NilError(t, err)
+			}
+		})
+	}
+}
